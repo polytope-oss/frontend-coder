@@ -1,0 +1,127 @@
+#!/bin/sh
+# Create a new component with Zustand integration examples
+
+set -e
+cd "$(dirname "$0")/.."
+
+# Source helper functions
+. "$(dirname "$0")/helpers.sh"
+
+# Function to create component file
+create_component_file() {
+    local component_name="$1"
+    local component_file="app/components/${component_name}.tsx"
+
+    if [ -f "$component_file" ]; then
+        echoh "📄 Component file already exists: $component_file"
+        return 1
+    fi
+
+    # Ensure directory exists
+    mkdir -p "$(dirname "$component_file")"
+
+    cat > "$component_file" << EOF
+import { useStore } from "~/lib/store";
+
+interface ${component_name}Props {
+  // Add your props here
+}
+
+/**
+ * ${component_name} component
+ *
+ * Example of reading from Zustand store:
+ * - Use selectors for fine-grained reactivity
+ * - Access store actions to update state
+ */
+export function ${component_name}({}: ${component_name}Props) {
+  // Read from store with selectors (component only re-renders when this value changes)
+  // const data = useStore((state) => state.users);
+  // const loading = useStore((state) => state.usersMeta.loading);
+  // const error = useStore((state) => state.usersMeta.error);
+
+  // Access store actions
+  // const addUser = useStore((state) => state.addUser);
+
+  // Handle loading/error states
+  // if (loading) return <div>Loading...</div>;
+  // if (error) return <div>Error: {error}</div>;
+
+  return (
+    <div>
+      <h2 className="text-xl font-semibold">${component_name}</h2>
+      <p className="text-muted-foreground">
+        Replace this with your component content.
+      </p>
+    </div>
+  );
+}
+EOF
+
+    echoh "✅ Created component file: $component_file"
+    return 0
+}
+
+# Main script
+main() {
+    local component_name=""
+
+    # Parse arguments
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --component-name)
+                component_name="$2"
+                shift 2
+                ;;
+            *)
+                # Positional argument
+                if [ -z "$component_name" ]; then
+                    component_name="$1"
+                fi
+                shift
+                ;;
+        esac
+    done
+
+    # Validate required arguments
+    if [ -z "$component_name" ]; then
+        echo "❌ Error: Component name is required"
+        echo ""
+        echo "Usage: $0 <ComponentName>"
+        echo "   or: $0 --component-name <ComponentName>"
+        echo ""
+        echo "Examples:"
+        echo "  $0 UserCard"
+        echo "  $0 ProductList"
+        echo "  $0 DataTable"
+        exit 1
+    fi
+
+    # Validate component name (should be PascalCase)
+    if ! echo "$component_name" | grep -qE '^[A-Z][a-zA-Z0-9]*$'; then
+        echo "❌ Error: Component name must be PascalCase (e.g., UserCard, ProductList)"
+        exit 1
+    fi
+
+    echoh "Creating component: $component_name"
+    echoh ""
+
+    # Create the component file
+    if create_component_file "$component_name"; then
+        echoh ""
+        echoh "🎉 Component created successfully!"
+        echoh ""
+        echoh "📁 File created: app/components/${component_name}.tsx"
+        echoh ""
+        echoh "Next steps:"
+        echoh "1. Edit app/components/${component_name}.tsx to implement your component"
+        echoh "2. Import it in your routes or other components:"
+        echoh "   import { ${component_name} } from '~/components/${component_name}';"
+        echoh "3. Use Zustand store for state management (see inline comments)"
+    else
+        exit 1
+    fi
+}
+
+# Run main function
+main "$@"

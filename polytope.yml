@@ -1,0 +1,6 @@
+instructions: |
+  This is a set of tools designed to help you write great frontends. If the user asks for a frontend,
+  use the add-frontend tool to scaffold a frontend project. That tool response will contain detailed
+  instructions on how to proceed.
+include:
+  - templates

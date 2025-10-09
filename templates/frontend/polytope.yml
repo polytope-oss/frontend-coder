@@ -1,0 +1,103 @@
+tools:
+  {{ project-name }}:
+    info: "Frontend app. Uses Bun, React, Vite, React Router, and Zustand."
+    params:
+      - id: cmd
+        info: The command to run
+        type: [default, str, ./bin/run]
+      - id: api-base-url
+        info: Base URL for the agent API backend
+        type: [default, str, http://localhost:3030]
+      - id: port
+        info: The port on which the UI will be exposed
+        type: [default, int, 3000]
+      - id: restart-policy
+        info: Restart policy for the container.
+        type: [default, [enum, never, always, on-failure], always]
+      - id: id
+        info: The container ID to use.
+        type: [default, str, {{ project-name }}]
+      - id: create
+        info: Whether to create the container.
+        type: [default, [enum, never, always, when-missing], when-missing]
+    run:
+      - tool: polytope/node
+        args:
+          id: pt.param id
+          image: oven/bun:alpine
+          create: pt.param create
+          code: { type: repo, path: . }
+          cmd: pt.param cmd
+          restart:
+            policy: pt.param restart-policy
+          services: |-
+            #pt-js
+            params.cmd === "./bin/run"
+              ? [{ id: "{{ project-name }}", ports: [{ protocol: "http", port: params.port, 'expose-as': params.port }] }]
+              : null;
+          env:
+            - { name: PORT, value: pt.param port }
+            - { name: VITE_API_BASE_URL, value: pt.param api-base-url }
+            - { name: LOG_LEVEL, value: INFO }
+          mounts:
+            - { path: /root/.cache/, source: { type: volume, scope: project, id: {{ project-name | kebab_case}}-home-cache }}
+            - { path: /root/.bun/, source: { type: volume, scope: project, id: {{ project-name | kebab_case}}-bun-cache }}
+            - { path: /app/node_modules/, source: { type: volume, scope: project, id: {{ project-name | kebab_case}}-node-modules }}
+  {{ project-name }}-add-dependencies:
+    info: Adds one or more packages to the package.json file. Use this instead of manually editing package.json to ensure dependencies are installed correctly.
+    params:
+      - id: packages
+        info: comma/whitespace-separated list of npm packages to add to package.json
+        type: str
+    run:
+      - tool: {{ project-name }}
+        args:
+          id: {{ project-name }}-add-dependencies
+          restart-policy: never
+          cmd: '#pt-js "bun add " + params.packages.replace(/[\s,]+/g, " ")'
+          create: always
+
+  {{ project-name }}-add-route:
+    info: Scaffold a new page route in the frontend. Routes use clientLoader for data fetching and Zustand for state management.
+    params:
+      - id: route-path
+        info: "Route path in kebab-case with dots for nesting and $ for params. Examples: 'about', 'users.$user-id', 'blog.posts.$post-id.edit'"
+        type: str
+      - id: route-name
+        info: "Component name in PascalCase. Example: 'About', 'UserDetail', 'BlogPostEdit'"
+        type: str
+    run:
+      - tool: {{ project-name }}
+        args:
+          id: {{ project-name }}-add-route
+          restart-policy: never
+          cmd: ./bin/add-route {pt.param route-path} {pt.param route-name}
+          create: always
+
+  {{ project-name }}-add-resource:
+    info: Scaffold a new data model (resource) with type definitions, Zustand store slice, and CRUD actions. Use this for entities like users, products, posts, etc.
+    params:
+      - id: resource-name
+        info: "Resource name in singular kebab-case. Examples: 'user', 'blog-post', 'product'"
+        type: str
+    run:
+      - tool: {{ project-name }}
+        args:
+          id: {{ project-name }}-add-resource
+          restart-policy: never
+          cmd: ./bin/add-resource {pt.param resource-name}
+          create: always
+
+  {{ project-name }}-add-component:
+    info: Scaffold a new reusable component in the frontend. Use PascalCase for component names.
+    params:
+      - id: component-name
+        info: "Component name in PascalCase. Examples: 'UserCard', 'ProductList', 'DataTable'"
+        type: str
+    run:
+      - tool: {{ project-name }}
+        args:
+          id: {{ project-name }}-add-component
+          restart-policy: never
+          cmd: ./bin/add-component {pt.param component-name}
+          create: always

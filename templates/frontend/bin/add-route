@@ -1,0 +1,259 @@
+#!/bin/sh
+# Create a new route with best practices scaffolding
+
+set -e
+cd "$(dirname "$0")/.."
+
+# Source helper functions
+. "$(dirname "$0")/helpers.sh"
+
+# Function to extract params from route path
+# e.g., "users.$userId.posts.$postId" -> "userId postId"
+extract_params() {
+    local route_path="$1"
+    echo "$route_path" | grep -o '\$[a-zA-Z0-9_]*' | sed 's/\$//' | tr '\n' ' '
+}
+
+# Function to generate PRERENDER_TEST_PARAMS object
+# e.g., "userId postId" -> "{ userId: \"test-user\", postId: \"test-post\" }"
+generate_test_params() {
+    local params="$1"
+    if [ -z "$params" ]; then
+        echo ""
+        return
+    fi
+
+    local result="{ "
+    local first=true
+    for param in $params; do
+        if [ "$first" = true ]; then
+            first=false
+        else
+            result="${result}, "
+        fi
+        # Convert camelCase to kebab-case for test value
+        local test_value=$(echo "$param" | sed 's/\([A-Z]\)/-\L\1/g' | sed 's/^-//')
+        result="${result}${param}: \"test-${test_value}\""
+    done
+    result="${result} }"
+    echo "$result"
+}
+
+# Function to create route file
+create_route_file() {
+    local route_path="$1"
+    local route_name="$2"
+    local route_file="app/routes/${route_path}.tsx"
+    local title=$(route_to_title "$route_path")
+
+    # Extract params from route path
+    local params=$(extract_params "$route_path")
+    local has_params=false
+    if [ -n "$params" ]; then
+        has_params=true
+    fi
+
+    if [ -f "$route_file" ]; then
+        echoh "📄 Route file already exists: $route_file"
+        return 1
+    fi
+
+    # Ensure directory exists
+    mkdir -p "$(dirname "$route_file")"
+
+    # Generate PRERENDER_TEST_PARAMS if route has params
+    local prerender_export=""
+    if [ "$has_params" = true ]; then
+        local test_params=$(generate_test_params "$params")
+        prerender_export="
+// Test data for prerendering validation
+export const PRERENDER_TEST_PARAMS = ${test_params};
+"
+    fi
+
+    cat > "$route_file" << EOF
+import type { Route } from "./+types/${route_path}";
+import { useStore } from "~/lib/store";
+${prerender_export}
+/**
+ * clientLoader: Fetch data and update Zustand store
+ *
+ * Pattern: clientLoader owns fetching, store owns state
+ * - Call store.setXLoading(true) before fetch
+ * - On success: store.setX(data)
+ * - On error: store.setXError(error)
+ * - Always: store.setXLoading(false)
+ */
+export async function clientLoader({ params, request }: Route.ClientLoaderArgs) {
+  const store = useStore.getState();
+
+  // Example: Fetch users and update store
+  // store.setUsersLoading(true);
+  // try {
+  //   const response = await fetch('/api/users');
+  //   const users = await response.json();
+  //   store.setUsers(users);
+  // } catch (error) {
+  //   store.setUsersError(error instanceof Error ? error.message : 'Unknown error');
+  // } finally {
+  //   store.setUsersLoading(false);
+  // }
+
+  return {};
+}
+
+export function meta({ params }: Route.MetaArgs) {
+  return [
+    { title: "${title}" },
+    { name: "description", content: "${title}" },
+  ];
+}
+
+export default function ${route_name}() {
+  // Read from store with selectors (component only re-renders when these values change)
+  // const users = useStore((state) => state.users);
+  // const loading = useStore((state) => state.usersMeta.loading);
+  // const error = useStore((state) => state.usersMeta.error);
+
+  // Access store actions (if needed in component)
+  // const addUser = useStore((state) => state.addUser);
+
+  // Handle loading/error states
+  // if (loading) return <div className="flex items-center justify-center min-h-screen">Loading...</div>;
+  // if (error) return <div className="flex items-center justify-center min-h-screen text-red-500">Error: {error}</div>;
+
+  return (
+    <div className="min-h-screen p-6">
+      <h1 className="text-3xl font-bold mb-6">${title}</h1>
+
+      <div className="space-y-4">
+        <p className="text-muted-foreground">
+          Replace this content with your page content.
+        </p>
+      </div>
+    </div>
+  );
+}
+EOF
+
+    echoh "✅ Created route file: $route_file"
+    return 0
+}
+
+# Function to update routes.ts
+update_routes_config() {
+    local route_path="$1"
+    local routes_file="app/routes.ts"
+
+    # Check if route already exists
+    if grep -q "\"routes/${route_path}.tsx\"" "$routes_file" 2>/dev/null; then
+        echoh "✓ Route already registered in $routes_file"
+        return 0
+    fi
+
+    # Add route before the catch-all route (if it exists)
+    # Look for the catch-all pattern: route("*", ...)
+    if grep -q 'route("\*"' "$routes_file"; then
+        # Insert before the catch-all
+        sed '/route("\*"/i\
+  route("'"${route_path}"'", "routes/'"${route_path}"'.tsx"),' "$routes_file" > "${routes_file}.tmp" && mv "${routes_file}.tmp" "$routes_file"
+    else
+        # No catch-all, add at the end of the array
+        sed '/^\]/i\
+  route("'"${route_path}"'", "routes/'"${route_path}"'.tsx"),' "$routes_file" > "${routes_file}.tmp" && mv "${routes_file}.tmp" "$routes_file"
+    fi
+
+    echoh "📝 Registered route in $routes_file"
+}
+
+# Main script
+main() {
+    local route_path=""
+    local route_name=""
+
+    # Parse arguments
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --route-path)
+                route_path="$2"
+                shift 2
+                ;;
+            --route-name)
+                route_name="$2"
+                shift 2
+                ;;
+            *)
+                # Positional arguments
+                if [ -z "$route_path" ]; then
+                    route_path="$1"
+                elif [ -z "$route_name" ]; then
+                    route_name="$1"
+                fi
+                shift
+                ;;
+        esac
+    done
+
+    # Validate required arguments
+    if [ -z "$route_path" ]; then
+        echo "❌ Error: Route path is required"
+        echo ""
+        echo "Usage: $0 <route-path> <route-name>"
+        echo "   or: $0 --route-path <route-path> --route-name <route-name>"
+        echo ""
+        echo "Examples:"
+        echo "  $0 about About"
+        echo "  $0 users.\$userId UserDetail"
+        echo "  $0 products.\$productId.reviews ProductReviews"
+        exit 1
+    fi
+
+    if [ -z "$route_name" ]; then
+        echo "❌ Error: Route name is required"
+        echo ""
+        echo "Usage: $0 <route-path> <route-name>"
+        echo "   or: $0 --route-path <route-path> --route-name <route-name>"
+        echo ""
+        echo "The route name should be a PascalCase component name (e.g., UserDetail, ProductReviews)"
+        exit 1
+    fi
+
+    # Validate route path format
+    # Allow lowercase letters, numbers, $, ., -, _
+    if ! echo "$route_path" | grep -qE '^[a-z0-9$._-]+$'; then
+        echo "❌ Error: Route path must contain only lowercase letters, numbers, and \$, ., -, _"
+        echo "   Examples: about, users.\$userId, products.\$id.reviews"
+        exit 1
+    fi
+
+    # Validate route name (should be PascalCase)
+    if ! echo "$route_name" | grep -qE '^[A-Z][a-zA-Z0-9]*$'; then
+        echo "❌ Error: Route name must be PascalCase (e.g., UserDetail, ProductReviews)"
+        exit 1
+    fi
+
+    echoh "Creating route: $route_path"
+    echoh "Component name: $route_name"
+    echoh ""
+
+    # Create the route file
+    if create_route_file "$route_path" "$route_name"; then
+        # Update routes.ts
+        update_routes_config "$route_path"
+
+        echoh ""
+        echoh "🎉 Route created successfully!"
+        echoh ""
+        echoh "📁 File created: app/routes/${route_path}.tsx"
+        echoh ""
+        echoh "Next steps:"
+        echoh "1. Read the file to understand the structure"
+        echoh "2. Edit app/routes/${route_path}.tsx to implement your page logic"
+        echoh "3. Check the dev server logs to ensure the route loads without errors"
+    else
+        exit 1
+    fi
+}
+
+# Run main function
+main "$@"

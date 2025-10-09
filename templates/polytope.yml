@@ -1,0 +1,23 @@
+tools:
+  add-frontend:
+    name: add-frontend
+    info: |
+      Creates and starts a bun+shadcn+react-router v7 frontend at the supplied path.
+      This command both creates the frontend code AND automatically starts it running.
+      The server runs with hot reload, and is fronted by a service.
+    inputs:
+      path:
+        type: [default, str, frontend]
+        info: The path relative to the repo/project root where the frontend subproject should be created.
+    await: [scaffold-frontend]
+    run:
+      - id: scaffold-frontend
+        tool: polytope/scaffold
+        args:
+          actions:
+            - template: {type: repo, repo: "#pt-clj pt/module-repo-ref", path: /templates/frontend}
+              path: pt.param path
+              add-to-tools: [{tool: default, call: "#pt-js params.path.trim().replace(/\\/+$/, '').split('/').pop()"}]
+      - id: frontend
+        after: {step: scaffold-frontend}
+        code: "#pt-js pt.callModule(params.path.trim().replace(/\\/+$/, '').split('/').pop(), {})"

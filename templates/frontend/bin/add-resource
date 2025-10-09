@@ -1,0 +1,262 @@
+#!/bin/sh
+# Create a new resource with Zustand slice and type definitions
+
+set -e
+cd "$(dirname "$0")/.."
+
+# Source helper functions
+. "$(dirname "$0")/helpers.sh"
+
+# Function to convert resource name to TypeScript interface name
+# e.g., "user" -> "User", "product-review" -> "ProductReview"
+resource_to_interface() {
+    local name="$1"
+    kebab_to_pascal "$name"
+}
+
+# Function to create type file
+create_type_file() {
+    local resource_name="$1"
+    local interface_name="$2"
+    local type_file="app/types/${resource_name}.ts"
+
+    if [ -f "$type_file" ]; then
+        echoh "📄 Type file already exists: $type_file"
+        return 1
+    fi
+
+    # Ensure directory exists
+    mkdir -p "$(dirname "$type_file")"
+
+    cat > "$type_file" << EOF
+/**
+ * ${interface_name} type definitions
+ */
+
+export interface ${interface_name} {
+  id: string;
+  // Add your fields here
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+EOF
+
+    echoh "✅ Created type file: $type_file"
+    return 0
+}
+
+# Function to create store slice file
+create_slice_file() {
+    local resource_name="$1"
+    local interface_name="$2"
+    local slice_file="app/lib/store/${resource_name}.ts"
+
+    if [ -f "$slice_file" ]; then
+        echoh "📄 Slice file already exists: $slice_file"
+        return 1
+    fi
+
+    # Ensure directory exists
+    mkdir -p "$(dirname "$slice_file")"
+
+    # Convert to plural for collection name (simple: just add 's')
+    local plural_name="${resource_name}s"
+
+    cat > "$slice_file" << EOF
+import type { StateCreator } from 'zustand';
+import type { ${interface_name} } from '~/types/${resource_name}';
+import type { ResourceMetadata } from '../store';
+
+export interface ${interface_name}sSlice {
+  // Data stored as Record for O(1) lookup by ID
+  ${plural_name}: Record<string, ${interface_name}>;
+  ${resource_name}sMeta: ResourceMetadata;
+
+  // CRUD actions
+  set${interface_name}s: (items: ${interface_name}[]) => void;
+  add${interface_name}: (item: ${interface_name}) => void;
+  update${interface_name}: (id: string, updates: Partial<${interface_name}>) => void;
+  delete${interface_name}: (id: string) => void;
+
+  // Metadata actions
+  set${interface_name}sLoading: (loading: boolean) => void;
+  set${interface_name}sError: (error: string | null) => void;
+}
+
+export const create${interface_name}sSlice: StateCreator<
+  ${interface_name}sSlice,
+  [],
+  [],
+  ${interface_name}sSlice
+> = (set) => ({
+  ${plural_name}: {},
+  ${resource_name}sMeta: {
+    loading: false,
+    error: null,
+    lastFetch: null,
+  },
+
+  set${interface_name}s: (items) =>
+    set({
+      ${plural_name}: items.reduce((acc, item) => {
+        acc[item.id] = item;
+        return acc;
+      }, {} as Record<string, ${interface_name}>),
+      ${resource_name}sMeta: { loading: false, error: null, lastFetch: new Date() },
+    }),
+
+  add${interface_name}: (item) =>
+    set((state) => ({
+      ${plural_name}: { ...state.${plural_name}, [item.id]: item },
+    })),
+
+  update${interface_name}: (id, updates) =>
+    set((state) => ({
+      ${plural_name}: {
+        ...state.${plural_name},
+        [id]: { ...state.${plural_name}[id], ...updates },
+      },
+    })),
+
+  delete${interface_name}: (id) =>
+    set((state) => {
+      const { [id]: _, ...rest } = state.${plural_name};
+      return { ${plural_name}: rest };
+    }),
+
+  set${interface_name}sLoading: (loading) =>
+    set((state) => ({
+      ${resource_name}sMeta: { ...state.${resource_name}sMeta, loading },
+    })),
+
+  set${interface_name}sError: (error) =>
+    set((state) => ({
+      ${resource_name}sMeta: { ...state.${resource_name}sMeta, error },
+    })),
+});
+EOF
+
+    echoh "✅ Created slice file: $slice_file"
+    return 0
+}
+
+# Function to update main store.ts file
+update_store_file() {
+    local resource_name="$1"
+    local interface_name="$2"
+    local store_file="app/lib/store.ts"
+
+    # Check if import already exists
+    if grep -q "from './store/${resource_name}'" "$store_file"; then
+        echoh "✓ Slice already imported in $store_file"
+        return 0
+    fi
+
+    # Add import after the "Import resource slices here" comment
+    sed "/Import resource slices here/a\\
+import { create${interface_name}sSlice } from './store/${resource_name}';\\
+import type { ${interface_name}sSlice } from './store/${resource_name}';" "$store_file" > "${store_file}.tmp" && mv "${store_file}.tmp" "$store_file"
+
+    echoh "📝 Added imports to $store_file"
+
+    # Add to type intersection
+    # Check if this is the first slice (Record<string, never> exists)
+    if grep -q "Record<string, never>;" "$store_file"; then
+        # First slice: replace Record<string, never> with the slice type
+        sed "s/Record<string, never>; \/\/ This will be replaced when first slice is added/\& ${interface_name}sSlice;/" "$store_file" > "${store_file}.tmp" && mv "${store_file}.tmp" "$store_file"
+        echoh "📝 Added first type intersection to $store_file"
+    else
+        # Subsequent slices: add intersection type before the semicolon
+        sed "s/;$/\\
+  \& ${interface_name}sSlice;/" "$store_file" > "${store_file}.tmp" && mv "${store_file}.tmp" "$store_file"
+        echoh "📝 Added type intersection to $store_file"
+    fi
+
+    # Add spread to store creation
+    sed "/Spread resource slices here/a\\
+  ...create${interface_name}sSlice(...a)," "$store_file" > "${store_file}.tmp" && mv "${store_file}.tmp" "$store_file"
+
+    echoh "📝 Added slice spread to $store_file"
+
+    return 0
+}
+
+# Main script
+main() {
+    local resource_name=""
+
+    # Parse arguments
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --resource-name)
+                resource_name="$2"
+                shift 2
+                ;;
+            *)
+                # Positional argument
+                if [ -z "$resource_name" ]; then
+                    resource_name="$1"
+                fi
+                shift
+                ;;
+        esac
+    done
+
+    # Validate required arguments
+    if [ -z "$resource_name" ]; then
+        echo "❌ Error: Resource name is required"
+        echo ""
+        echo "Usage: $0 <resource-name>"
+        echo "   or: $0 --resource-name <resource-name>"
+        echo ""
+        echo "Examples:"
+        echo "  $0 user"
+        echo "  $0 product"
+        echo "  $0 blog-post"
+        exit 1
+    fi
+
+    # Validate resource name format (kebab-case)
+    if ! echo "$resource_name" | grep -qE '^[a-z][a-z0-9-]*$'; then
+        echo "❌ Error: Resource name must be lowercase kebab-case (e.g., user, blog-post)"
+        exit 1
+    fi
+
+    local interface_name=$(resource_to_interface "$resource_name")
+
+    echoh "Creating resource: $resource_name"
+    echoh "Interface name: $interface_name"
+    echoh ""
+
+    # Create the type file
+    create_type_file "$resource_name" "$interface_name" || exit 1
+
+    # Create the slice file
+    create_slice_file "$resource_name" "$interface_name" || exit 1
+
+    # Update main store file
+    update_store_file "$resource_name" "$interface_name"
+
+    echoh ""
+    echoh "🎉 Resource created successfully!"
+    echoh ""
+    echoh "📁 Files created:"
+    echoh "   - app/types/${resource_name}.ts"
+    echoh "   - app/lib/store/${resource_name}.ts"
+    echoh ""
+    echoh "📝 Updated:"
+    echoh "   - app/lib/store.ts"
+    echoh ""
+    echoh "Next steps:"
+    echoh "1. Edit app/types/${resource_name}.ts to add your fields"
+    echoh "2. Use the store actions in your clientLoader:"
+    echoh "   const store = useStore.getState();"
+    echoh "   store.set${interface_name}sLoading(true);"
+    echoh "   // fetch data..."
+    echoh "   store.set${interface_name}s(data);"
+    echoh "3. Read from store in components:"
+    echoh "   const ${resource_name}s = useStore(state => state.${resource_name}s);"
+}
+
+# Run main function
+main "$@"
