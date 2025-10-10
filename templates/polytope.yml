@@ -18,6 +18,7 @@ tools:
             - template: {type: repo, repo: "#pt-clj pt/module-repo-ref", path: /templates/frontend}
               path: pt.param path
               add-to-tools: [{tool: default, call: "#pt-js params.path.trim().replace(/\\/+$/, '').split('/').pop()"}]
+              print-files: [README.md, package.json]
       - id: frontend
         after: {step: scaffold-frontend}
         code: "#pt-js pt.callModule(params.path.trim().replace(/\\/+$/, '').split('/').pop(), {})"
