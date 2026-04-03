@@ -101,3 +101,32 @@ tools:
           restart-policy: never
           cmd: ./bin/add-component {pt.param component-name}
           create: always
+
+  {{ project-name }}-lint:
+    info: Run type checking on the frontend code.
+    run:
+      - tool: "{{ project-name }}"
+        args:
+          id: "{{ project-name }}-lint"
+          restart-policy: never
+          cmd: ./bin/lint
+          create: always
+
+  {{ project-name }}-test:
+    info: Run the test suite for the frontend.
+    run:
+      - tool: "{{ project-name }}"
+        args:
+          id: "{{ project-name }}-test"
+          restart-policy: never
+          cmd: ./bin/test
+          create: always
+
+  {{ project-name }}-ci:
+    info: Run CI pipeline (lint, then tests).
+    run:
+      - tool: "{{ project-name }}-lint"
+        id: lint
+      - tool: "{{ project-name }}-test"
+        id: test
+        after: {step: lint}
