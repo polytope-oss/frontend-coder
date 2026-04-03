@@ -1,0 +1,6 @@
+#!/bin/sh
+
+. "$(dirname "$0")/init"
+
+echo "Type checking..."
+bun run typecheck && echo "OK"
