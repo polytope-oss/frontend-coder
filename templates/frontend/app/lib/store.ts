@@ -20,15 +20,9 @@ export interface ResourceMetadata {
 }
 
 // Import resource slices here (added by bin/add-resource)
-// import { createUsersSlice } from './store/users';
-// import type { UsersSlice } from './store/users';
 
-type AppStore =
-  // Resource slices are merged here automatically
-  // & UsersSlice
-  Record<string, never>; // This will be replaced when first slice is added
+type AppStore = Record<string, never>; // SLICE_TYPES
 
 export const useStore = create<AppStore>()((...a) => ({
   // Spread resource slices here (added by bin/add-resource)
-  // ...createUsersSlice(...a),
 }));
